@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Neon Arena: Squad Royale Edition</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+        #game-container { position: relative; width: 800px; height: 800px; border: 4px solid #00EAFF; box-shadow: 0 0 60px rgba(0, 234, 255, 0.3); overflow: hidden; max-width: 100vw; max-height: 100vh; }
+        canvas { position: absolute; top: 0; left: 0; z-index: 2; background: transparent; cursor: crosshair; width: 100%; height: 100%; }
+        #bg-layer { position: absolute; width: 100%; height: 100%; z-index: 1; transition: 1s ease; background: radial-gradient(circle at 50% 50%, #1a0b3d 0%, #050510 100%); }
+        
+        /* Map Backgrounds */
+        .menu-glow { background: radial-gradient(circle at 20% 30%, rgba(0, 234, 255, 0.15) 0%, transparent 50%), radial-gradient(circle at 80% 70%, rgba(255, 49, 49, 0.15) 0%, transparent 50%), #050510 !important; }
+        .cyber-bg { background: radial-gradient(circle, #1a0b3d 0%, #050510 100%); background-image: linear-gradient(rgba(0, 234, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 234, 255, 0.06) 1px, transparent 1px); background-size: 40px 40px; }
+        .volcano-bg { background: radial-gradient(circle at center, #661100 0%, #110000 100%); }
+        .ocean-bg { background: linear-gradient(180deg, #001a33 0%, #000510 100%); }
+        .forest-bg { background: radial-gradient(circle at 50% 0%, #1a3300 0%, #051000 80%, #000 100%); }
+        .bounce-bg { background: radial-gradient(circle, #220044 0%, #000 100%); }
+        .meteor-bg { background: #050005; }
+        .gravity-bg { background: radial-gradient(circle, #000000 10%, #1c0033 45%, #050011 100%); }
+        .ice-bg { background: radial-gradient(circle, #003344 0%, #001122 100%); }
+        .laser-bg { background: radial-gradient(circle, #330011 0%, #080004 100%); }
+        .turbo-bg { background: radial-gradient(circle, #003311 0%, #021205 100%); }
+
+        /* Login UI */
+        #login-ui {
+            position: absolute; top: 370px; left: 50%; transform: translateX(-50%);
+            z-index: 25; display: flex; flex-direction: column; align-items: center; gap: 18px;
+            background: rgba(5, 5, 16, 0.88); border: 2px solid #00EAFF; padding: 28px 40px;
+            box-shadow: 0 0 30px rgba(0, 234, 255, 0.35); border-radius: 8px;
+        }
+        .guest-btn {
+            background: transparent; border: 2px solid #39FF14; color: #39FF14;
+            padding: 11px 34px; cursor: pointer; font-weight: bold; font-size: 16px;
+            transition: 0.25s; text-shadow: 0 0 8px #39FF14; box-shadow: 0 0 10px rgba(57, 255, 20, 0.2);
+            letter-spacing: 1px;
+        }
+        .guest-btn:hover { background: #39FF14; color: #000; box-shadow: 0 0 25px #39FF14; text-shadow: none; }
+
+        /* Online Overlay UI */
+        #online-ui { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; background: rgba(5, 5, 16, 0.96); border: 2px solid #00EAFF; box-shadow: 0 0 35px #00EAFF; padding: 28px; text-align: center; display: none; flex-direction: column; gap: 14px; width: 350px; }
+        #online-ui input { background: #111; border: 2px solid #39FF14; color: #39FF14; padding: 10px; font-size: 18px; text-align: center; text-transform: uppercase; outline: none; width: calc(100% - 24px); }
+        .ui-btn { background: transparent; border: 2px solid #00EAFF; color: #00EAFF; padding: 10px; cursor: pointer; font-weight: bold; font-size: 15px; transition: 0.2s; width: 100%; }
+        .ui-btn:hover { background: #00EAFF; color: #000; }
+        .copy-box { background: #111; padding: 10px; border: 1px dashed #FFD700; color: #FFD700; font-size: 22px; font-weight: bold; letter-spacing: 3px; user-select: all; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Match Found Animation */
+        #match-found-overlay {
+            position: absolute; inset: 0; z-index: 30;
+            background: rgba(0, 0, 0, 0.85);
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            pointer-events: none;
+        }
+        #match-found-text {
+            font-size: 58px; font-weight: 900; color: #39FF14;
+            text-shadow: 0 0 25px #39FF14, 0 0 50px #00EAFF;
+            letter-spacing: 4px;
+            animation: popIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        #match-subtext { font-size: 20px; color: #FFD700; margin-top: 10px; font-weight: bold; letter-spacing: 2px; }
+        #match-countdown { font-size: 72px; font-weight: 900; color: #00EAFF; text-shadow: 0 0 30px #00EAFF; margin-top: 12px; }
+        @keyframes popIn {
+            0% { transform: scale(0.2); opacity: 0; }
+            70% { transform: scale(1.12); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="bg-layer" class="menu-glow"></div>
+
+        <!-- Login Screen Overlay -->
+        <div id="login-ui">
+            <div id="buttonDiv"></div>
+            <button class="guest-btn" onclick="startAsGuest()">PLAY AS GUEST</button>
+        </div>
+        
+        <!-- Match Found Overlay -->
+        <div id="match-found-overlay">
+            <div id="match-found-text">MATCH FOUND!</div>
+            <div id="match-subtext">FILLING EMPTY SLOTS WITH BOTS...</div>
+            <div id="match-countdown">3</div>
+        </div>
+
+        <!-- Online Modal (Public / Squad / Private) -->
+        <div id="online-ui">
+            <h2 id="online-title" style="margin:0; color:#00EAFF;">ONLINE ARENA</h2>
+            
+            <div id="public-section" style="display:none; flex-direction:column; gap:12px;">
+                <p id="public-desc" style="font-size:14px; color:#ccc; margin:0;">Searching public server for opponents...</p>
+                <div style="font-size:32px; animation: spin 2s linear infinite;">🌐</div>
+            </div>
+
+            <div id="private-section" style="display:none; flex-direction:column; gap:12px;">
+                <div>
+                    <p style="font-size:13px; color:#aaa; margin:4px 0;">Share this private code with a friend:</p>
+                    <div class="copy-box" id="room-code-display">GENERATING...</div>
+                    <button class="ui-btn" style="margin-top:8px;" onclick="copyRoomCode()">COPY INVITE CODE</button>
+                </div>
+                <hr style="border-color:#222; width:100%;">
+                <div>
+                    <input type="text" id="join-code-input" placeholder="ENTER FRIEND'S CODE" maxlength="6">
+                    <button class="ui-btn" style="border-color:#39FF14; color:#39FF14; margin-top:8px;" onclick="joinOnlineRoom()">JOIN FRIEND</button>
+                </div>
+            </div>
+
+            <p id="online-status" style="font-size:13px; color:#FFD700; margin:0; min-height:18px;"></p>
+            <button id="start-now-btn" class="ui-btn" style="border-color:#39FF14; color:#39FF14; display:none;" onclick="forceStartSquad()">START NOW (FILL BOTS)</button>
+            <button class="ui-btn" style="border-color:#FF3131; color:#FF3131;" onclick="cancelOnline()">CANCEL</button>
+        </div>
+
+        <canvas id="gameCanvas" width="800" height="800"></canvas>
+    </div>
+<script>
+// --- AUTH (GOOGLE SIGN-IN & GUEST) ---
+let currentUser = "", currentName = "Guest", isGuest = true;
+const loginUI = document.getElementById('login-ui');
+
+function handleCredentialResponse(response) {
+    try {
+        const payload = JSON.parse(atob(response.credential.split('.')[1]));
+        isGuest = false;
+        loginUI.style.display = "none";
+        initAudio();
+        loadUserData(payload.sub, payload.name || "Player");
+    } catch (e) {
+        startAsGuest();
+    }
+}
+function startAsGuest() {
+    isGuest = true;
+    loginUI.style.display = "none";
+    initAudio();
+    loadUserData("GUEST", "Guest");
+}
+window.onload = () => {
+    try {
+        if (window.google && google.accounts && google.accounts.id) {
+            google.accounts.id.initialize({
+                client_id: "YOUR_ID.apps.googleusercontent.com",
+                callback: handleCredentialResponse
+            });
+            google.accounts.id.renderButton(
+                document.getElementById("buttonDiv"),
+                { theme: "outline", size: "large", text: "signin_with" }
+            );
+        }
+    } catch (e) {
+        console.warn("Google Sign-In unavailable in this environment.");
+    }
+};
+
+// --- AUDIO ENGINE ---
+let audioCtx = null, musicEnabled = false;
+function initAudio() { if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); playArcadeLoop(); } }
+function playArcadeLoop() {
+    if (!musicEnabled || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'square';
+    const scale = gameState === "PLAYING" ? [261.63, 311.13, 392.00, 466.16] : [130.81, 155.56, 196.00];
+    osc.frequency.setValueAtTime(scale[Math.floor(Math.random() * scale.length)], now);
+    gain.gain.setValueAtTime(0.015, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(now + 0.1);
+    setTimeout(playArcadeLoop, gameState === "PLAYING" ? 120 : 240);
+}
+function playMatchFoundSound() {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.08);
+        gain.gain.setValueAtTime(0.08, now + i * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.25);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + i * 0.08); osc.stop(now + i * 0.08 + 0.25);
+    });
+}
+
+// --- 50 SKINS WITH WEIGHT, STRENGTH, SPEED ---
+const shopSkins = [];
+function generateSkins() {
+    const emojis = ["🐱","🐶","🦊","🦁","🐯","🐮","🐷","🐭","🐹","🐰","🐻","🐼","🐨","🐸","🐙","🐒","🦄","🐝","🦋","🦖","🐉","🔥","💎","🌀","🍀","⭐","🚀","🛸","👾","👻","💀","👽","🤖","⚡","🌈","🌊","🌋"];
+    const prefixes = ["Neon", "Cyber", "Mega", "Super", "Ultra", "Void", "Hyper", "Alpha", "Quantum"];
+    shopSkins.push({ name: "Neon Cat", emoji: "🐱", mass: 1.0, power: 1.0, speed: 1.0 });
+    for (let i = 0; i < 49; i++) {
+        shopSkins.push({
+            name: prefixes[i % prefixes.length] + " " + (i + 1),
+            emoji: emojis[i % emojis.length],
+            mass: parseFloat((0.5 + ((i * 7) % 21) * 0.1).toFixed(1)),
+            power: parseFloat((0.7 + ((i * 11) % 16) * 0.1).toFixed(1)),
+            speed: parseFloat((0.7 + ((i * 13) % 12) * 0.1).toFixed(1))
+        });
+    }
+}
+generateSkins();
+
+// --- GAME VARIABLES & SAFE STORAGE ---
+const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+const bgLayer = document.getElementById('bg-layer');
+let coins = 500, unlockedSkins = [0], p1SkinIdx = 0, p2SkinIdx = 0;
+let difficulty = 1, lastTime = 0, scrollOffset = 0, meteors = [], pillars = [], boostPads = [], ambientBubbles = [], laserAngle = 0;
+let gameState = "LOGIN", currentMap = "CYBER", isTwoPlayer = false, isSquadMode = false, keys = {}, rollTimer = 0, lastRolled = "❓";
+let matchFoundTimer = null;
+
+function loadUserData(id, name) {
+    currentUser = id;
+    currentName = name;
+    coins = 500; unlockedSkins = [0]; p1SkinIdx = 0; p2SkinIdx = 0; difficulty = 1;
+    try {
+        const saved = localStorage.getItem("NA_DATA_" + currentUser);
+        if (saved) {
+            const d = JSON.parse(saved);
+            coins = d.coins ?? 500; unlockedSkins = d.skins ?? [0];
+            p1SkinIdx = d.p1Skin ?? 0; p2SkinIdx = d.p2Skin ?? 0; difficulty = d.diff ?? 1;
+        }
+    } catch (e) {}
+    gameState = "MENU";
+}
+
+function save() {
+    if (!currentUser) return;
+    try {
+        localStorage.setItem("NA_DATA_" + currentUser, JSON.stringify({ coins, skins: unlockedSkins, p1Skin: p1SkinIdx, p2Skin: p2SkinIdx, diff: difficulty }));
+    } catch (e) {}
+}
+
+// --- 10 ARENA MAPS ---
+const maps = {
+    CYBER:   { name: "CYBER GRID",   col: "#00EAFF", css: "cyber-bg",   effect: "none" },
+    VOLCANO: { name: "VOLCANO CORE", col: "#FF4400", css: "volcano-bg", effect: "fastShrink" },
+    BOUNCE:  { name: "PINBALL RING", col: "#FF00FF", css: "bounce-bg",  effect: "pillars" },
+    METEOR:  { name: "METEOR FIELD", col: "#FFCC00", css: "meteor-bg",  effect: "meteors" },
+    OCEAN:   { name: "DEEP TIDE",    col: "#0088FF", css: "ocean-bg",   effect: "current" },
+    FOREST:  { name: "TOXIC GROVE",  col: "#33FF33", css: "forest-bg",  effect: "none" },
+    GRAVITY: { name: "BLACK HOLE",   col: "#B026FF", css: "gravity-bg", effect: "blackhole" },
+    ICE:     { name: "GLACIER RINK", col: "#88FFFF", css: "ice-bg",     effect: "ice" },
+    LASER:   { name: "LASER REACTOR",col: "#FF0055", css: "laser-bg",   effect: "lasers" },
+    TURBO:   { name: "HYPER TRACK",  col: "#00FF66", css: "turbo-bg",   effect: "boosts" }
+};
+
+// --- PLAYERS ARRAY ---
+const PLAYER_COLORS = ["#00EAFF", "#FF3131", "#39FF14", "#FFD700"];
+const PLAYER_LABELS = ["BLUE", "RED", "GREEN", "YELLOW"];
+const SPAWN_2P = [{x: 250, y: 400}, {x: 550, y: 400}];
+const SPAWN_4P = [{x: 270, y: 270}, {x: 530, y: 270}, {x: 270, y: 530}, {x: 530, y: 530}];
+let players = [], scores = [0, 0, 0, 0], arena = { radius: 350 }, squadWaitTimer = null;
+
+function initPlayers(humanCount) {
+    players = [];
+    const total = isSquadMode ? 4 : 2;
+    const spawns = isSquadMode ? SPAWN_4P : SPAWN_2P;
+    for (let i = 0; i < total; i++) {
+        let skinIdx = i === 0 ? p1SkinIdx : (i === 1 && !isSquadMode ? p2SkinIdx : Math.floor(Math.random() * shopSkins.length));
+        let isBot = true;
+        if (isOnline) isBot = (i >= humanCount);
+        else if (isSquadMode) isBot = (i !== 0);
+        else isBot = (i === 1 && !isTwoPlayer);
+
+        players.push({
+            id: i, x: spawns[i].x, y: spawns[i].y, vx: 0, vy: 0, size: 26,
+            col: PLAYER_COLORS[i], alive: true, skinIdx, isBot
+        });
+    }
+}
+
+// --- MATCH FOUND ANIMATION ---
+function triggerMatchFound(subtitle, onComplete) {
+    const overlay = document.getElementById('match-found-overlay');
+    const sub = document.getElementById('match-subtext');
+    const countEl = document.getElementById('match-countdown');
+    sub.innerText = subtitle;
+    overlay.style.display = 'flex';
+    playMatchFoundSound();
+
+    const txt = document.getElementById('match-found-text');
+    txt.style.animation = 'none';
+    txt.offsetHeight;
+    txt.style.animation = 'popIn 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards';
+
+    let count = 3;
+    countEl.innerText = count;
+    if (matchFoundTimer) clearInterval(matchFoundTimer);
+    matchFoundTimer = setInterval(() => {
+        count--;
+        if (count > 0) countEl.innerText = count;
+        else if (count === 0) countEl.innerText = "FIGHT!";
+        else {
+            clearInterval(matchFoundTimer);
+            overlay.style.display = 'none';
+            if (onComplete) onComplete();
+        }
+    }, 650);
+}
+
+// --- PEERJS ONLINE MULTIPLAYER ---
+let peer = null, conns = [], isOnline = false, isHost = false, myRoomCode = "", searchingPublic = false, myPlayerIndex = 0;
+let remoteKeysMap = {};
+
+function resetPeer() {
+    if (squadWaitTimer) { clearTimeout(squadWaitTimer); squadWaitTimer = null; }
+    conns.forEach(c => { try { c.close(); } catch(e){} });
+    conns = [];
+    if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+    isOnline = false; isHost = false; searchingPublic = false; myPlayerIndex = 0; remoteKeysMap = {};
+    document.getElementById('start-now-btn').style.display = 'none';
+}
+
+function startPublicMatchmaking(squad = false) {
+    resetPeer();
+    isSquadMode = squad;
+    searchingPublic = true;
+    document.getElementById('online-ui').style.display = 'flex';
+    document.getElementById('public-section').style.display = 'flex';
+    document.getElementById('private-section').style.display = 'none';
+    document.getElementById('online-title').innerText = squad ? "SQUAD MODE (4P)" : "PUBLIC 1V1";
+    document.getElementById('public-desc').innerText = squad
+        ? "Looking for up to 3 players (bots fill empty spots)..."
+        : "Searching public server for any available player...";
+    document.getElementById('online-status').innerText = "Scanning public lobby slots...";
+
+    peer = new Peer();
+    peer.on('open', () => tryJoinOrHostPublicSlot(0));
+    peer.on('error', () => {
+        if (searchingPublic) document.getElementById('online-status').innerText = "Retrying public connection...";
+    });
+}
+
+function tryJoinOrHostPublicSlot(slot) {
+    if (!searchingPublic) return;
+    if (slot >= 10) { setTimeout(() => tryJoinOrHostPublicSlot(0), 1000); return; }
+
+    const prefix = isSquadMode ? "NEON-ARENA-SQUAD-SLOT-" : "NEON-ARENA-PUBLIC-SLOT-";
+    const lobbyId = prefix + slot;
+    document.getElementById('online-status').innerText = `Checking Server #${slot + 1}...`;
+
+    const testConn = peer.connect(lobbyId, { reliable: true });
+    let resolved = false;
+
+    const fallbackTimer = setTimeout(() => {
+        if (resolved) return;
+        resolved = true;
+        try { testConn.close(); } catch(e){}
+        claimPublicHostSlot(lobbyId, slot);
+    }, 1100);
+
+    testConn.on('open', () => {
+        if (resolved) return;
+        resolved = true;
+        clearTimeout(fallbackTimer);
+        searchingPublic = false;
+        conns = [testConn];
+        isHost = false; isOnline = true;
+        document.getElementById('online-status').innerText = "Joined lobby! Waiting for host...";
+        setupClientHandlers(testConn);
+    });
+    testConn.on('error', () => {
+        if (resolved) return;
+        resolved = true;
+        clearTimeout(fallbackTimer);
+        claimPublicHostSlot(lobbyId, slot);
+    });
+}
+
+function claimPublicHostSlot(lobbyId, slot) {
+    if (!searchingPublic) return;
+    if (peer) { try { peer.destroy(); } catch(e){} }
+
+    peer = new Peer(lobbyId);
+    peer.on('open', () => {
+        document.getElementById('online-status').innerText = isSquadMode
+            ? `Squad Lobby #${slot + 1}: 1/4 Players (auto-starts with bots in 5s...)`
+            : `In Public Queue (#${slot + 1}) - Waiting for opponent...`;
+
+        if (isSquadMode) {
+            document.getElementById('start-now-btn').style.display = 'block';
+            squadWaitTimer = setTimeout(() => forceStartSquad(), 5000);
+        }
+    });
+
+    peer.on('connection', (incomingConn) => {
+        const maxGuests = isSquadMode ? 3 : 1;
+        if (!searchingPublic || conns.length >= maxGuests) { incomingConn.close(); return; }
+        conns.push(incomingConn);
+        const guestIdx = conns.length;
+        setupHostGuestHandlers(incomingConn, guestIdx);
+
+        if (isSquadMode) {
+            document.getElementById('online-status').innerText = `Squad Lobby: ${conns.length + 1}/4 Players joined!`;
+            if (conns.length >= 3) forceStartSquad();
+        } else {
+            searchingPublic = false;
+            isHost = true; isOnline = true;
+            document.getElementById('online-ui').style.display = 'none';
+            triggerMatchFound("OPPONENT FOUND!", () => start());
+        }
+    });
+
+    peer.on('error', () => {
+        if (searchingPublic) tryJoinOrHostPublicSlot(slot + 1);
+    });
+}
+
+function forceStartSquad() {
+    if (squadWaitTimer) { clearTimeout(squadWaitTimer); squadWaitTimer = null; }
+    searchingPublic = false;
+    isHost = true;
+    isOnline = conns.length > 0;
+    document.getElementById('online-ui').style.display = 'none';
+    document.getElementById('start-now-btn').style.display = 'none';
+    const humans = conns.length + 1;
+    const bots = Math.max(0, 4 - humans);
+    const msg = bots > 0 ? `${humans} PLAYERS + ${bots} BOT${bots > 1 ? 'S' : ''}!` : "FULL 4-PLAYER SQUAD!";
+    conns.forEach(c => { if (c.open) c.send({ type: 'MATCH_FOUND', msg }); });
+    triggerMatchFound(msg, () => start());
+}
+
+function openPrivateOnlineUI() {
+    resetPeer();
+    isSquadMode = false;
+    document.getElementById('online-ui').style.display = 'flex';
+    document.getElementById('public-section').style.display = 'none';
+    document.getElementById('private-section').style.display = 'flex';
+    document.getElementById('online-title').innerText = "PRIVATE ROOM";
+    document.getElementById('online-status').innerText = "Generating invite code...";
+
+    myRoomCode = Math.random().toString(36).substring(2, 7).toUpperCase();
+    peer = new Peer("NA-" + myRoomCode);
+    peer.on('open', () => {
+        document.getElementById('room-code-display').innerText = myRoomCode;
+        document.getElementById('online-status').innerText = "Ready! Share code or join a friend.";
+    });
+    peer.on('connection', (connection) => {
+        conns = [connection];
+        isHost = true; isOnline = true;
+        setupHostGuestHandlers(connection, 1);
+        document.getElementById('online-ui').style.display = 'none';
+        connection.send({ type: 'MATCH_FOUND', msg: "FRIEND JOINED!" });
+        triggerMatchFound("FRIEND JOINED!", () => start());
+    });
+    peer.on('error', (err) => { document.getElementById('online-status').innerText = "Error: " + err.type; });
+}
+
+function cancelOnline() {
+    resetPeer();
+    document.getElementById('online-ui').style.display = 'none';
+}
+function copyRoomCode() {
+    navigator.clipboard.writeText(myRoomCode);
+    document.getElementById('online-status').innerText = "Copied! Waiting for friend...";
+}
+function joinOnlineRoom() {
+    const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+    if (!code || !peer) return;
+    document.getElementById('online-status').innerText = "Connecting to " + code + "...";
+    const c = peer.connect("NA-" + code);
+    conns = [c]; isHost = false; isOnline = true;
+    setupClientHandlers(c);
+}
+
+function setupHostGuestHandlers(c, guestIdx) {
+    c.on('open', () => c.send({ type: 'ASSIGN', idx: guestIdx }));
+    c.on('data', (data) => { if (data.type === 'INPUT') remoteKeysMap[guestIdx] = data.keys; });
+    c.on('close', () => { delete remoteKeysMap[guestIdx]; });
+}
+
+function setupClientHandlers(c) {
+    c.on('open', () => { document.getElementById('online-ui').style.display = 'none'; });
+    c.on('data', (data) => {
+        if (data.type === 'ASSIGN') { myPlayerIndex = data.idx; }
+        else if (data.type === 'MATCH_FOUND') { triggerMatchFound(data.msg); }
+        else if (data.type === 'STATE') {
+            players = data.players; arena.radius = data.r; scores = data.scores;
+            isSquadMode = data.isSquadMode;
+            if (currentMap !== data.map) {
+                currentMap = data.map;
+                bgLayer.className = maps[currentMap].css;
+                setupMapHazards();
+            }
+            meteors = data.meteors; laserAngle = data.laserAngle; gameState = data.gs;
+        }
+    });
+    c.on('close', () => {
+        if (isOnline) {
+            alert("Disconnected from host!");
+            resetPeer(); gameState = "MENU"; bgLayer.className = "menu-glow";
+        }
+    });
+}
+
+// --- AMBIENT BUBBLES ---
+function spawnAmbientBubble(randomStart = false) {
+    ambientBubbles.push({
+        x: Math.random() * 800, y: Math.random() * 800,
+        vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2,
+        size: Math.random() * 22 + 5,
+        life: randomStart ? Math.random() * 0.6 : 0,
+        state: randomStart ? (Math.random() > 0.5 ? 'fadein' : 'fadeout') : 'fadein',
+        fadeSpeed: 0.005 + Math.random() * 0.01
+    });
+}
+function updateAmbient(dt) {
+    if (ambientBubbles.length < 50) spawnAmbientBubble();
+    ambientBubbles.forEach((b, i) => {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.state === 'fadein') { b.life += b.fadeSpeed * dt; if (b.life >= 0.6) b.state = 'fadeout'; }
+        else { b.life -= b.fadeSpeed * 0.5 * dt; }
+        if (b.life <= 0) ambientBubbles.splice(i, 1);
+    });
+}
+
+// --- INPUTS & CONTROLS ---
+window.addEventListener('wheel', e => {
+    if (gameState === "SHOP") {
+        scrollOffset -= e.deltaY * 0.5;
+        const maxScroll = -(shopSkins.length * 36 - 420);
+        if (scrollOffset > 0) scrollOffset = 0;
+        if (scrollOffset < maxScroll) scrollOffset = maxScroll;
+    }
+});
+
+window.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if ((e.code === 'KeyP' || e.code === 'Escape') && !isOnline && (gameState === "PLAYING" || gameState === "PAUSED")) {
+        gameState = gameState === "PAUSED" ? "PLAYING" : "PAUSED";
+    }
+    if (e.code === 'KeyR' && (!isOnline || isHost) && (gameState === "ROUND_OVER" || gameState === "GAME_OVER")) {
+        if (gameState === "GAME_OVER") start(); else nextRound();
+    }
+});
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+let mouseX = 0, mouseY = 0;
+canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = (e.clientX - rect.left) * (800 / rect.width);
+    mouseY = (e.clientY - rect.top) * (800 / rect.height);
+});
+
+canvas.addEventListener('mousedown', () => {
+    window.focus();
+    initAudio();
+    if (gameState === "MENU") {
+        // Left Column: LOCAL & SQUAD
+        if (checkBtn(245, 315, 130, 26)) { resetPeer(); isSquadMode = false; isTwoPlayer = false; triggerMatchFound("SOLO VS BOT", () => start()); }
+        if (checkBtn(245, 385, 130, 26)) { resetPeer(); isSquadMode = false; isTwoPlayer = true; triggerMatchFound("LOCAL DUEL", () => start()); }
+        if (checkBtn(245, 455, 130, 26)) { startPublicMatchmaking(true); }
+        // Right Column: ONLINE & SHOP
+        if (checkBtn(555, 315, 130, 26)) { startPublicMatchmaking(false); }
+        if (checkBtn(555, 385, 130, 26)) { openPrivateOnlineUI(); }
+        if (checkBtn(555, 455, 130, 26)) { gameState = "SHOP"; scrollOffset = 0; }
+        // Bottom Row: Settings
+        if (checkBtn(245, 575, 130, 24)) { difficulty = (difficulty + 1) % 3; save(); }
+        if (checkBtn(555, 575, 130, 24)) { musicEnabled = !musicEnabled; if (musicEnabled) playArcadeLoop(); }
+        if (checkBtn(400, 650, 110, 20)) { resetPeer(); gameState = "LOGIN"; loginUI.style.display = "flex"; }
+    } else if (gameState === "SHOP") {
+        if (checkBtn(275, 200, 100) && coins >= 500 && rollTimer === 0) { coins -= 500; rollTimer = 45; save(); }
+        if (checkBtn(400, 760)) gameState = "MENU";
+        shopSkins.forEach((s, i) => {
+            let y = 280 + i * 36 + scrollOffset;
+            if (y > 260 && y < 720 && unlockedSkins.includes(i) && checkBtn(400, y, 250, 16)) {
+                if (mouseX < 400) p1SkinIdx = i; else p2SkinIdx = i;
+                save();
+            }
+        });
+    } else if (gameState === "PLAYING" && !isOnline && checkBtn(760, 40, 30, 30)) {
+        gameState = "PAUSED";
+    } else if (gameState === "PLAYING" && isOnline && checkBtn(745, 40, 45, 22)) {
+        resetPeer(); bgLayer.className = "menu-glow"; gameState = "MENU";
+    } else if (gameState === "PAUSED") {
+        if (checkBtn(400, 380)) gameState = "PLAYING";
+        if (checkBtn(400, 460)) { bgLayer.className = "menu-glow"; gameState = "MENU"; }
+    } else if (gameState === "ROUND_OVER" && (!isOnline || isHost)) {
+        nextRound();
+    } else if (gameState === "GAME_OVER" && (!isOnline || isHost)) {
+        resetPeer(); bgLayer.className = "menu-glow"; gameState = "MENU";
+    }
+});
+
+function checkBtn(x, y, w = 135, h = 24) { return mouseX > x - w && mouseX < x + w && mouseY > y - h && mouseY < y + h; }
+function start() { scores = [0, 0, 0, 0]; nextRound(); }
+
+function setupMapHazards() {
+    let eff = maps[currentMap].effect;
+    pillars = (eff === "pillars") ? [{x:400,y:250},{x:400,y:550},{x:250,y:400},{x:550,y:400}] : [];
+    boostPads = (eff === "boosts") ? [{x:400,y:220},{x:400,y:580},{x:220,y:400},{x:580,y:400}] : [];
+}
+
+function nextRound() {
+    initPlayers(conns.length + 1);
+    arena.radius = 350; meteors = []; ambientBubbles = []; laserAngle = 0;
+    for (let i = 0; i < 50; i++) spawnAmbientBubble(true);
+    const mapKeys = Object.keys(maps);
+    currentMap = mapKeys[Math.floor(Math.random() * mapKeys.length)];
+    setupMapHazards();
+    bgLayer.className = maps[currentMap].css;
+    gameState = "PLAYING";
+}
+
+// --- GAME LOOP ---
+function update(time) {
+    const dt = Math.min((time - lastTime) / 16.67, 2) || 1;
+    lastTime = time;
+    updateAmbient(dt);
+
+    if (isOnline && !isHost && conns[0] && conns[0].open) {
+        conns[0].send({
+            type: 'INPUT',
+            keys: { up: !!(keys['KeyW'] || keys['ArrowUp']), down: !!(keys['KeyS'] || keys['ArrowDown']), left: !!(keys['KeyA'] || keys['ArrowLeft']), right: !!(keys['KeyD'] || keys['ArrowRight']) }
+        });
+    }
+
+    if (gameState === "PLAYING" && (!isOnline || isHost)) {
+        let eff = maps[currentMap].effect;
+        arena.radius -= (eff === "fastShrink" ? 0.24 : 0.15) * dt;
+        let friction = eff === "ice" ? Math.pow(0.988, dt) : Math.pow(0.95, dt);
+
+        players.forEach(p => {
+            if (!p.alive) return;
+            let st = shopSkins[p.skinIdx];
+            let spd = 0.75 * st.speed * dt;
+
+            if (p.id === 0) {
+                if (keys['KeyW']) p.vy -= spd; if (keys['KeyS']) p.vy += spd;
+                if (keys['KeyA']) p.vx -= spd; if (keys['KeyD']) p.vx += spd;
+            } else if (isOnline && remoteKeysMap[p.id]) {
+                let rk = remoteKeysMap[p.id];
+                if (rk.up) p.vy -= spd; if (rk.down) p.vy += spd;
+                if (rk.left) p.vx -= spd; if (rk.right) p.vx += spd;
+            } else if (!isOnline && isTwoPlayer && p.id === 1) {
+                if (keys['ArrowUp']) p.vy -= spd; if (keys['ArrowDown']) p.vy += spd;
+                if (keys['ArrowLeft']) p.vx -= spd; if (keys['ArrowRight']) p.vx += spd;
+            } else {
+                let target = null, minDist = 9999;
+                players.forEach(other => {
+                    if (other.id !== p.id && other.alive) {
+                        let d = Math.hypot(other.x - p.x, other.y - p.y);
+                        if (d < minDist) { minDist = d; target = other; }
+                    }
+                });
+                if (target) {
+                    let aiSpd = [0.38, 0.58, 0.85][difficulty] * dt;
+                    let ang = Math.atan2(target.y - p.y, target.x - p.x);
+                    p.vx += Math.cos(ang) * aiSpd; p.vy += Math.sin(ang) * aiSpd;
+                }
+            }
+
+            if (eff === "blackhole") {
+                let ang = Math.atan2(400 - p.y, 400 - p.x);
+                p.vx += Math.cos(ang) * 0.28 * dt; p.vy += Math.sin(ang) * 0.28 * dt;
+            }
+            if (eff === "current") { p.vx += Math.sin(time * 0.002) * 0.2 * dt; }
+            boostPads.forEach(bp => { if (Math.hypot(p.x - bp.x, p.y - bp.y) < p.size + 18) { p.vx *= 1.35; p.vy *= 1.35; } });
+            pillars.forEach(pil => {
+                if (Math.hypot(p.x - pil.x, p.y - pil.y) < p.size + 20) {
+                    let ang = Math.atan2(p.y - pil.y, p.x - pil.x);
+                    p.vx = Math.cos(ang) * 13; p.vy = Math.sin(ang) * 13;
+                }
+            });
+
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            p.vx *= friction; p.vy *= friction;
+        });
+
+        if (eff === "lasers") {
+            laserAngle += 0.018 * dt;
+            players.forEach(p => {
+                if (!p.alive) return;
+                let dx = p.x - 400, dy = p.y - 400;
+                if (Math.hypot(dx, dy) > 30) {
+                    let pAng = Math.atan2(dy, dx);
+                    if (Math.abs(Math.sin(pAng - laserAngle)) < 0.05) {
+                        p.vx += Math.cos(pAng + Math.PI / 2) * 10; p.vy += Math.sin(pAng + Math.PI / 2) * 10;
+                    }
+                }
+            });
+        }
+
+        if (eff === "meteors") {
+            if (Math.random() < 0.05) meteors.push({ x: Math.random() * 800, y: -40, v: Math.random() * 5 + 5 });
+            meteors.forEach((m, i) => {
+                m.y += m.v * dt;
+                players.forEach(p => {
+                    if (p.alive && Math.hypot(p.x - m.x, p.y - m.y) < p.size + 20) {
+                        p.vx += (p.x - m.x) * 0.5; p.vy += (p.y - m.y) * 0.5;
+                        meteors.splice(i, 1);
+                    }
+                });
+                if (m.y > 850) meteors.splice(i, 1);
+            });
+        }
+
+        for (let i = 0; i < players.length; i++) {
+            for (let j = i + 1; j < players.length; j++) {
+                let a = players[i], b = players[j];
+                if (!a.alive || !b.alive) continue;
+                let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+                if (d < a.size + b.size && d > 0) {
+                    let ang = Math.atan2(dy, dx);
+                    let sa = shopSkins[a.skinIdx], sb = shopSkins[b.skinIdx];
+                    let baseForce = 15;
+                    a.vx -= Math.cos(ang) * ((baseForce * sb.power) / sa.mass);
+                    a.vy -= Math.sin(ang) * ((baseForce * sb.power) / sa.mass);
+                    b.vx += Math.cos(ang) * ((baseForce * sa.power) / sb.mass);
+                    b.vy += Math.sin(ang) * ((baseForce * sa.power) / sb.mass);
+                }
+            }
+        }
+
+        players.forEach(p => {
+            if (p.alive && Math.hypot(p.x - 400, p.y - 400) > arena.radius) p.alive = false;
+        });
+
+        const alivePlayers = players.filter(p => p.alive);
+        if (alivePlayers.length <= 1) {
+            if (alivePlayers.length === 1) {
+                const winner = alivePlayers[0];
+                scores[winner.id]++;
+                if (winner.id === 0) { coins += isSquadMode ? 120 : 80; save(); }
+            }
+            const winScore = isSquadMode ? 5 : 10;
+            gameState = scores.some(s => s >= winScore) ? "GAME_OVER" : "ROUND_OVER";
+        }
+    }
+
+    if (isOnline && isHost && conns.length > 0) {
+        const packet = { type: 'STATE', players, r: arena.radius, scores, isSquadMode, map: currentMap, meteors, laserAngle, gs: gameState };
+        conns.forEach(c => { if (c.open) c.send(packet); });
+    }
+
+    if (rollTimer > 0) {
+        rollTimer -= dt;
+        lastRolled = shopSkins[Math.floor(Math.random() * shopSkins.length)].emoji;
+        if (rollTimer <= 0) {
+            let idx = Math.floor(Math.random() * shopSkins.length);
+            if (!unlockedSkins.includes(idx)) unlockedSkins.push(idx);
+            else coins += 250;
+            lastRolled = shopSkins[idx].emoji;
+            rollTimer = 0; save();
+        }
+    }
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+// --- DRAWING ---
+function draw() {
+    ctx.clearRect(0, 0, 800, 800);
+    ambientBubbles.forEach(b => {
+        ctx.globalAlpha = b.life * 0.25;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+        ctx.fillStyle = maps[currentMap]?.col || "#00EAFF"; ctx.fill();
+        ctx.globalAlpha = 1;
+    });
+
+    if (gameState === "LOGIN") {
+        drawNeonText("NEON ARENA", 400, 220, "bold 76px Arial", "#00EAFF");
+        drawText("SIGN IN TO SAVE COINS & SKINS", 400, 285, "bold 18px Arial", "#AAA");
+    } else if (gameState === "MENU") {
+        drawNeonText("NEON ARENA", 400, 125, "bold 72px Arial", "#00EAFF");
+        drawText(`👤 ${currentName}   |   💰 ${coins}`, 400, 185, "bold 20px Arial", "#FFD700");
+
+        // Column Headers
+        drawText("LOCAL & SQUAD", 245, 260, "bold 15px Arial", "#00EAFF");
+        drawText("ONLINE & SHOP", 555, 260, "bold 15px Arial", "#FF00FF");
+
+        // Clean 2-Column Button Grid
+        drawNeonBtn(245, 315, "SOLO VS BOT", "#00EAFF", 130, 26);
+        drawNeonBtn(245, 385, "LOCAL DUEL (1V1)", "#39FF14", 130, 26);
+        drawNeonBtn(245, 455, "SQUAD (4P + BOTS)", "#FFA500", 130, 26);
+
+        drawNeonBtn(555, 315, "QUICK MATCH (PUBLIC)", "#00FFCC", 130, 26);
+        drawNeonBtn(555, 385, "PRIVATE ROOM (CODE)", "#FF00FF", 130, 26);
+        drawNeonBtn(555, 455, "ARMORY (50 SKINS)", "#FF3131", 130, 26);
+
+        // Divider Line
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(115, 520); ctx.lineTo(685, 520); ctx.stroke();
+
+        // Bottom Settings Row
+        drawNeonBtn(245, 575, "CPU: " + ["EASY", "MEDIUM", "HARD"][difficulty], "#FFD700", 130, 24);
+        drawNeonBtn(555, 575, "MUSIC: " + (musicEnabled ? "ON" : "OFF"), "white", 130, 24);
+        drawNeonBtn(400, 650, "SWITCH ACCOUNT", "#888", 110, 20);
+    } else if (gameState === "SHOP") {
+        drawNeonText("ARMORY & STATS", 400, 45, "bold 34px Arial", "white");
+        drawText("COINS: " + coins, 400, 85, "bold 20px Arial", "#FFD700");
+        drawNeonBtn(275, 200, "HATCH EGG (500)", "#FFD700", 110);
+        drawText(lastRolled, 460, 212, "44px Arial", "white");
+        drawText("CLICK LEFT = P1 (BLUE)  |  CLICK RIGHT = P2 (RED)", 400, 248, "12px Arial", "#AAA");
+
+        ctx.save();
+        ctx.beginPath(); ctx.rect(80, 260, 640, 460); ctx.clip();
+        shopSkins.forEach((s, i) => {
+            let y = 280 + i * 36 + scrollOffset;
+            if (y > 230 && y < 750) {
+                let owned = unlockedSkins.includes(i);
+                let col = p1SkinIdx === i ? "#00EAFF" : (p2SkinIdx === i ? "#FF3131" : (owned ? "#555" : "#222"));
+                let label = owned ? `${s.emoji} ${s.name}  [SPD:${s.speed} STR:${s.power} WGT:${s.mass}]` : `🔒 ??? (${s.name})`;
+                drawNeonBtn(400, y, label, col, 280, 15);
+            }
+        });
+        ctx.restore();
+        drawNeonBtn(400, 760, "BACK", "white");
+    } else {
+        let m = maps[currentMap], eff = m.effect;
+        if (eff === "blackhole") {
+            ctx.beginPath(); ctx.arc(400, 400, 35, 0, Math.PI * 2);
+            ctx.fillStyle = "#000"; ctx.fill(); ctx.strokeStyle = "#B026FF"; ctx.lineWidth = 4; ctx.stroke();
+        }
+        if (eff === "lasers") {
+            ctx.save(); ctx.translate(400, 400); ctx.rotate(laserAngle);
+            ctx.strokeStyle = "rgba(255, 0, 85, 0.7)"; ctx.lineWidth = 8;
+            ctx.beginPath(); ctx.moveTo(-arena.radius, 0); ctx.lineTo(arena.radius, 0); ctx.stroke(); ctx.restore();
+        }
+        boostPads.forEach(bp => {
+            ctx.beginPath(); ctx.arc(bp.x, bp.y, 18, 0, Math.PI * 2);
+            ctx.strokeStyle = "#00FF66"; ctx.lineWidth = 3; ctx.stroke(); drawText("⚡", bp.x, bp.y + 6, "16px Arial", "#00FF66");
+        });
+        ctx.beginPath(); ctx.arc(400, 400, Math.max(0, arena.radius), 0, Math.PI * 2);
+        ctx.strokeStyle = m.col; ctx.lineWidth = 10; ctx.stroke();
+        pillars.forEach(pil => {
+            ctx.beginPath(); ctx.arc(pil.x, pil.y, 20, 0, Math.PI * 2);
+            ctx.strokeStyle = "#FF00FF"; ctx.lineWidth = 4; ctx.stroke();
+            ctx.fillStyle = "rgba(255,0,255,0.2)"; ctx.fill();
+        });
+        meteors.forEach(met => { ctx.font = "30px Arial"; ctx.fillText("☄️", met.x, met.y); });
+
+        players.forEach(p => { if (p.alive) drawPlayer(p, shopSkins[p.skinIdx].emoji, p.col); });
+
+        if (isSquadMode) {
+            drawNeonText(`B:${scores[0]}  R:${scores[1]}  G:${scores[2]}  Y:${scores[3]}`, 400, 50, "bold 28px Arial", "white");
+        } else {
+            drawNeonText(`${scores[0]} - ${scores[1]}`, 400, 55, "bold 38px Arial", "white");
+        }
+        drawText(m.name + (isOnline ? ` (YOU: ${PLAYER_LABELS[myPlayerIndex]})` : ""), 400, 80, "bold 13px Arial", m.col);
+
+        if (!isOnline) drawNeonBtn(760, 40, "||", "#00EAFF", 30, 30);
+        else drawNeonBtn(745, 40, "LEAVE", "#FF3131", 45, 22);
+
+        if (gameState === "PAUSED") {
+            ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillRect(0, 0, 800, 800);
+            drawNeonText("PAUSED", 400, 320, "bold 50px Arial", "#00EAFF");
+            drawNeonBtn(400, 380, "RESUME", "#39FF14");
+            drawNeonBtn(400, 460, "QUIT", "#FF3131");
+        }
+        if (gameState === "ROUND_OVER") {
+            ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0, 0, 800, 800);
+            drawNeonText("ROUND OVER", 400, 370, "bold 45px Arial", "white");
+            drawText(isOnline && !isHost ? "WAITING FOR HOST..." : "CLICK OR PRESS 'R' FOR NEXT ROUND", 400, 420, "18px Arial", "#00EAFF");
+        }
+        if (gameState === "GAME_OVER") {
+            let maxS = Math.max(...scores);
+            let winIdx = scores.indexOf(maxS);
+            ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(0, 0, 800, 800);
+            drawNeonText(`${PLAYER_LABELS[winIdx]} WINS!`, 400, 360, "bold 55px Arial", PLAYER_COLORS[winIdx]);
+            drawText("CLICK TO RETURN TO MENU", 400, 420, "20px Arial", "white");
+        }
+    }
+}
+
+function drawPlayer(p, emoji, col) {
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.shadowBlur = 15; ctx.shadowColor = col; ctx.fillStyle = col; ctx.fill();
+    ctx.shadowBlur = 0; ctx.font = "28px Arial"; ctx.textAlign = "center"; ctx.fillText(emoji, p.x, p.y + 10);
+}
+function drawText(t, x, y, f, c) { ctx.font = f; ctx.fillStyle = c; ctx.textAlign = "center"; ctx.fillText(t, x, y); }
+function drawNeonText(t, x, y, f, c) { ctx.shadowBlur = 15; ctx.shadowColor = c; drawText(t, x, y, f, c); ctx.shadowBlur = 0; }
+function drawNeonBtn(x, y, t, c, w = 135, h = 24) {
+    let hvr = checkBtn(x, y, w, h);
+    ctx.shadowBlur = hvr ? 20 : 5; ctx.shadowColor = c; ctx.strokeStyle = c; ctx.lineWidth = hvr ? 3 : 2;
+    ctx.strokeRect(x - w, y - h, w * 2, h * 2);
+    ctx.fillStyle = hvr ? "rgba(255,255,255,0.1)" : "transparent"; ctx.fillRect(x - w, y - h, w * 2, h * 2);
+    ctx.shadowBlur = 0; drawText(t, x, y + 6, "bold 13px Arial", hvr ? "white" : c);
+}
+
+requestAnimationFrame(update);
+</script>
+</body>
+</html>
